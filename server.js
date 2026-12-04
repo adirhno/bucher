@@ -52,7 +52,11 @@ function normalize(m) {
 
 // every incoming WhatsApp message arrives here
 app.post('/webhook', async (req, res) => {
-  if (APP_SECRET && !validSignature(req)) return res.sendStatus(401);
+  console.log('webhook POST received:', JSON.stringify(req.body).slice(0, 600));
+  if (APP_SECRET && !validSignature(req)) {
+    console.error('Rejected: bad signature (check APP_SECRET)');
+    return res.sendStatus(401);
+  }
   res.sendStatus(200); // answer Meta right away, then process
   try {
     for (const entry of req.body.entry || []) {
@@ -67,6 +71,7 @@ app.post('/webhook', async (req, res) => {
           } catch (e) {
             continue;
           }
+          console.log('message from', m.from, JSON.stringify(normalize(m)));
           await handle({ db, phone: m.from, profileName: names[m.from], input: normalize(m) });
         }
       }
