@@ -3,8 +3,10 @@ const express = require('express');
 const crypto = require('crypto');
 const { MongoClient } = require('mongodb');
 const { handle } = require('./flow');
+const whatsapp = require('./whatsapp');
 
-const required = ['MONGODB_URI', 'WHATSAPP_TOKEN', 'PHONE_NUMBER_ID', 'VERIFY_TOKEN', 'ADMIN_KEY'];
+// PHONE_NUMBER_ID is optional: the bot replies from the number that received the message
+const required = ['MONGODB_URI', 'WHATSAPP_TOKEN', 'VERIFY_TOKEN', 'ADMIN_KEY'];
 const missing = required.filter(k => !process.env[k]);
 if (missing.length) {
   console.error('Missing environment variables: ' + missing.join(', ') + ' (see .env.example)');
@@ -62,6 +64,9 @@ app.post('/webhook', async (req, res) => {
     for (const entry of req.body.entry || []) {
       for (const change of entry.changes || []) {
         const v = change.value || {};
+        // reply from the same number the customer wrote to
+        const phoneId = (v.metadata && v.metadata.phone_number_id) || process.env.PHONE_NUMBER_ID;
+        const wa = whatsapp.forPhone(phoneId);
         const names = {};
         (v.contacts || []).forEach(c => (names[c.wa_id] = c.profile && c.profile.name));
         for (const m of v.messages || []) {
@@ -71,8 +76,12 @@ app.post('/webhook', async (req, res) => {
           } catch (e) {
             continue;
           }
-          console.log('message from', m.from, JSON.stringify(normalize(m)));
-          await handle({ db, phone: m.from, profileName: names[m.from], input: normalize(m) });
+          console.log('message from', m.from, 'via', phoneId, JSON.stringify(normalize(m)));
+          try {
+            await handle({ db, phone: m.from, profileName: names[m.from], input: normalize(m), wa });
+          } catch (e) {
+            console.error('handle error', e);
+          }
         }
       }
     }
